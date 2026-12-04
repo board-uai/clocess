@@ -1,12 +1,25 @@
 package storage
 
 import (
+	"path/filepath"
+	"strconv"
+
 	"github.com/board-uai/clocess/db/sqlc"
 	"github.com/rs/zerolog"
 )
 
 type Storage struct {
 	Logger *zerolog.Logger
+	// Root is the local folder for stored files, "data" when empty.
+	Root string
+}
+
+func (s Storage) userDir(userID int32) string {
+	root := s.Root
+	if root == "" {
+		root = "data"
+	}
+	return filepath.Join(root, strconv.Itoa(int(userID)))
 }
 
 type RemoteConnection struct {

@@ -19,12 +19,14 @@ services:
       - "127.0.0.1:[host_port]:[container_port]"
     restart: unless-stopped
 
+  # monitoring UIs see every container (dozzle can even run actions): local only,
+  # reach them from elsewhere through an SSH tunnel or Tailscale, never a public port
   beszel:
     ports:
-      - "[host_port]:[container_port]"
+      - "127.0.0.1:[host_port]:[container_port]"
     restart: unless-stopped
 
   dozzle:
     ports:
-      - "[host_port]:[container_port]"
+      - "127.0.0.1:[host_port]:[container_port]"
     restart: unless-stopped

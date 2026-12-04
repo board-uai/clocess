@@ -1,88 +1,110 @@
 package remotes
 
 import (
+	"context"
 	"errors"
-	"net"
+	"net/http"
 	"path"
-	"strconv"
+	"strings"
 
+	"github.com/board-uai/clocess/app"
+	"github.com/board-uai/clocess/netguard"
+	"github.com/board-uai/clocess/sshconn"
+	"github.com/labstack/echo/v5"
 	"github.com/pkg/sftp"
 	"github.com/rs/zerolog"
-	"golang.org/x/crypto/ssh"
 )
 
-var ErrHostKeyMismatch = errors.New("host key mismatch")
+var ErrHostKeyMismatch = sshconn.ErrHostKeyMismatch
+
+// CheckStage says how far a connection check got, so the pairing UI can say what to fix.
+type CheckStage string
+
+const (
+	StageUnreachable CheckStage = "unreachable"
+	StageAuth        CheckStage = "auth"
+	StageHostKey     CheckStage = "host_key_changed"
+	StageSFTP        CheckStage = "sftp_unavailable"
+	StageNotWritable CheckStage = "not_writable"
+)
+
+type CheckError struct {
+	Stage CheckStage
+	Err   error
+}
+
+func (e *CheckError) Error() string { return string(e.Stage) + ": " + e.Err.Error() }
+func (e *CheckError) Unwrap() error { return e.Err }
 
 // CheckRemote does SSH auth, host-key verification, and a write/remove probe
 // under BasePath to confirm it's actually writable.
 //
 // expectedFingerprint == "" is TOFU for a brand new remote: any key is accepted
-// and its fingerprint returned for the caller to persist. Only add_remote may
+// and its fingerprint returned for the caller to persist. Only pairing may
 // pass "". For an existing remote pass the stored fingerprint; a different host
 // key fails with ErrHostKeyMismatch.
-func CheckRemote(remoteContext *AddRemoteDTO, logger *zerolog.Logger, privateKey []byte, expectedFingerprint string) (fingerprint string, err error) {
-	signer, err := ssh.ParsePrivateKey(privateKey)
+func CheckRemote(ctx context.Context, dialer sshconn.Dialer, remote *AddRemoteDTO, logger *zerolog.Logger, privateKey []byte, expectedFingerprint string) (fingerprint string, err error) {
+	conn, fingerprint, err := dialer.Dial(ctx, sshconn.Target{Host: remote.Host, Port: remote.HostPort, User: remote.HostUser}, privateKey, expectedFingerprint)
 	if err != nil {
-		logger.Err(err).Msg("failed to parse private Key")
-		return "", err
-	}
-
-	clientConfig := &ssh.ClientConfig{
-		User: remoteContext.HostUser,
-		Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)},
-		HostKeyCallback: func(hostname string, remote net.Addr, key ssh.PublicKey) error {
-			fingerprint = ssh.FingerprintSHA256(key)
-			if expectedFingerprint != "" && fingerprint != expectedFingerprint {
-				return ErrHostKeyMismatch
-			}
-			return nil
-		},
-	}
-
-	conn, err := ssh.Dial("tcp", net.JoinHostPort(remoteContext.Host, strconv.Itoa(int(remoteContext.HostPort))), clientConfig)
-	if err != nil {
-		logger.Err(err).Str("remote host", remoteContext.Host).Int32("remote port", remoteContext.HostPort).Msgf("cannot reach server")
-		return "", err
-	}
-	defer func() {
-		if err := conn.Close(); err != nil {
-			logger.Err(err).Str("remote host", remoteContext.Host).Int32("remote port", remoteContext.HostPort).Msg("cannot close connection with server")
+		switch {
+		case errors.Is(err, sshconn.ErrHostKeyMismatch):
+			return "", &CheckError{StageHostKey, err}
+		case strings.Contains(err.Error(), "unable to authenticate"):
+			return "", &CheckError{StageAuth, err}
+		default:
+			return "", &CheckError{StageUnreachable, err}
 		}
-	}()
+	}
+	defer func() { _ = conn.Close() }()
 
 	sftpClient, err := sftp.NewClient(conn)
 	if err != nil {
-		logger.Err(err).Msg("failed to open sftp session")
-		return "", err
+		return "", &CheckError{StageSFTP, err}
 	}
-	defer func() {
-		if err := sftpClient.Close(); err != nil {
-			logger.Err(err).Msg("cannot close sftp session")
-		}
-	}()
+	defer func() { _ = sftpClient.Close() }()
 
-	probePath := path.Join(remoteContext.BasePath, ".clocess_write_probe")
+	probePath := path.Join(remote.BasePath, ".clocess_write_probe")
 	probeFile, err := sftpClient.Create(probePath)
 	if err != nil {
-		logger.Err(err).Str("path", probePath).Msg("base path not writable")
-		return "", err
+		return "", &CheckError{StageNotWritable, err}
 	}
-	if _, err := probeFile.Write([]byte("ok")); err != nil {
-		if err := probeFile.Close(); err != nil {
-			logger.Err(err).Msg("failed to close probe file")
-			return "", err
-		}
-		logger.Err(err).Str("path", probePath).Msg("base path not writable")
-		return "", err
+	_, werr := probeFile.Write([]byte("ok"))
+	cerr := probeFile.Close()
+	rerr := sftpClient.Remove(probePath)
+	if err := errors.Join(werr, cerr, rerr); err != nil {
+		return "", &CheckError{StageNotWritable, err}
 	}
-	if err := probeFile.Close(); err != nil {
-		logger.Err(err).Str("path", probePath).Msg("failed to close probe file")
-		return "", err
-	}
-	if err := sftpClient.Remove(probePath); err != nil {
-		logger.Err(err).Str("path", probePath).Msg("failed to remove probe file")
-		return "", err
-	}
-
 	return fingerprint, nil
+}
+
+// checkErrorResponse turns a CheckRemote error into a client message without internal detail.
+func checkErrorResponse(a *app.App, err error) error {
+	var ce *CheckError
+	if !errors.As(err, &ce) {
+		return echo.NewHTTPError(http.StatusBadGateway, "server check failed")
+	}
+	a.Log.Info().Str("stage", string(ce.Stage)).Err(ce.Err).Msg("server check failed")
+	switch ce.Stage {
+	case StageHostKey:
+		return echo.NewHTTPError(http.StatusConflict, "the server's host key changed; if you reinstalled it, pair it again")
+	case StageAuth:
+		return echo.NewHTTPError(http.StatusBadGateway, "the server refused the key; install the public key first")
+	case StageSFTP:
+		return echo.NewHTTPError(http.StatusBadGateway, "the server accepted the key but SFTP is not available")
+	case StageNotWritable:
+		return echo.NewHTTPError(http.StatusBadGateway, "the folder does not exist or is not writable")
+	default:
+		return echo.NewHTTPError(http.StatusBadGateway, "cannot reach the server")
+	}
+}
+
+// guardHost rejects hosts that point into the backend's own network (SSRF).
+func guardHost(c *echo.Context, a *app.App, host string) error {
+	if err := a.Guard.CheckHost(c.Request().Context(), host); err != nil {
+		if errors.Is(err, netguard.ErrBlocked) {
+			return echo.NewHTTPError(http.StatusBadRequest, "this host is not allowed: use the server's LAN, Tailscale or public address")
+		}
+		return echo.NewHTTPError(http.StatusBadRequest, "cannot resolve host")
+	}
+	return nil
 }

@@ -1,15 +1,10 @@
 package files
 
 import (
-	"errors"
 	"net/http"
 
-	"github.com/board-uai/clocess/cache"
-	"github.com/board-uai/clocess/db"
-	"github.com/board-uai/clocess/db/sqlc"
+	"github.com/board-uai/clocess/app"
 	"github.com/labstack/echo/v5"
-	"github.com/redis/go-redis/v9"
-	"github.com/rs/zerolog"
 )
 
 // GetAllUserFiles godoc
@@ -20,22 +15,14 @@ import (
 // @Failure      401  {object}  map[string]string  "invalid session"
 // @Failure      500  {object}  map[string]string
 // @Router       /file/get_all [get]
-func GetAllUserFiles(c *echo.Context, logger *zerolog.Logger, redis *redis.Client) error {
-	ctx := c.Request().Context()
-	userID, err := cache.GetUserIDFromSession(c, ctx, redis, logger)
-	if err != nil {
-		if errors.Is(err, cache.ErrSessionNotFound) {
-			return echo.NewHTTPError(http.StatusUnauthorized, "invalid session")
+func GetAllUserFiles(a *app.App) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		userID := app.UserID(c)
+		userFiles, err := a.Store.GetAllUserFiles(c.Request().Context(), userID)
+		if err != nil {
+			a.Log.Err(err).Int32("userID", userID).Msg("failed to get user files")
+			return echo.NewHTTPError(http.StatusInternalServerError, "failed to get user files")
 		}
-		logger.Err(err).Msg("failed to find user session")
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to get user session")
+		return c.JSON(http.StatusOK, map[string]any{"files": userFiles})
 	}
-
-	queries := sqlc.New(db.Pool)
-	userFiles, err := queries.GetAllUserFiles(c.Request().Context(), userID)
-	if err != nil {
-		logger.Err(err).Int32("userID", userID).Msg("failed to get user files")
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to get user files")
-	}
-	return c.JSON(http.StatusOK, map[string]any{"files": userFiles})
 }

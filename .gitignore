@@ -13,6 +13,9 @@ __pycache__/
 backend/tmp/
 backend/logs/
 /logs/
+# files the old local storage wrote (backend/data/<userID>/)
+/data/
+/backend/data/
 *.env*
 !.env.example
 !.env.frontend.example

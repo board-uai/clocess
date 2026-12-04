@@ -1,0 +1,208 @@
+package tests
+
+import (
+	"context"
+	"sync"
+
+	"github.com/board-uai/clocess/db/sqlc"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// fakeStore is an in-memory stand-in for Postgres that mirrors the SQL in db/queries.
+type fakeStore struct {
+	mu      sync.Mutex
+	nextID  int32
+	users   map[int32]*sqlc.User
+	remotes map[int32]*sqlc.Remote
+	secrets map[int32][]byte // remote id -> encrypted key
+	files   map[int32]*sqlc.File
+}
+
+func newFakeStore() *fakeStore {
+	return &fakeStore{
+		users:   map[int32]*sqlc.User{},
+		remotes: map[int32]*sqlc.Remote{},
+		secrets: map[int32][]byte{},
+		files:   map[int32]*sqlc.File{},
+	}
+}
+
+func (s *fakeStore) id() int32 { s.nextID++; return s.nextID }
+
+var errUnique = &pgconn.PgError{Code: "23505"}
+var errFK = &pgconn.PgError{Code: "23503"}
+
+func (s *fakeStore) CreateUser(_ context.Context, arg sqlc.CreateUserParams) (int32, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, u := range s.users {
+		if u.Email == arg.Email {
+			return 0, errUnique
+		}
+	}
+	id := s.id()
+	s.users[id] = &sqlc.User{ID: id, Email: arg.Email, PasswordHash: arg.PasswordHash, Active: true}
+	return id, nil
+}
+
+func (s *fakeStore) GetUserByEmail(_ context.Context, email string) (sqlc.User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, u := range s.users {
+		if u.Email == email {
+			return *u, nil
+		}
+	}
+	return sqlc.User{}, pgx.ErrNoRows
+}
+
+func (s *fakeStore) GetUserEmailById(_ context.Context, id int32) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u, ok := s.users[id]; ok {
+		return u.Email, nil
+	}
+	return "", pgx.ErrNoRows
+}
+
+func (s *fakeStore) GetUserPasswordHash(_ context.Context, id int32) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u, ok := s.users[id]; ok {
+		return u.PasswordHash, nil
+	}
+	return "", pgx.ErrNoRows
+}
+
+func (s *fakeStore) ChangeUserPassword(_ context.Context, arg sqlc.ChangeUserPasswordParams) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u, ok := s.users[arg.ID]; ok {
+		u.PasswordHash = arg.PasswordHash
+	}
+	return nil
+}
+
+func (s *fakeStore) DeactivateUser(_ context.Context, id int32) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u, ok := s.users[id]; ok {
+		u.Active = false
+	}
+	return nil
+}
+
+func (s *fakeStore) GetAllUserFiles(_ context.Context, userID int32) ([]sqlc.GetAllUserFilesRow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []sqlc.GetAllUserFilesRow
+	for _, f := range s.files {
+		if f.UserID == userID {
+			out = append(out, sqlc.GetAllUserFilesRow{ID: f.ID, Filename: f.Filename, FileType: f.FileType})
+		}
+	}
+	return out, nil
+}
+
+func (s *fakeStore) GetUserFile(_ context.Context, arg sqlc.GetUserFileParams) (sqlc.GetUserFileRow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if f, ok := s.files[arg.ID]; ok && f.UserID == arg.UserID {
+		return sqlc.GetUserFileRow{Filename: f.Filename, RemoteID: f.RemoteID}, nil
+	}
+	return sqlc.GetUserFileRow{}, pgx.ErrNoRows
+}
+
+func (s *fakeStore) GetNextFileID(context.Context) (int32, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.id(), nil
+}
+
+func (s *fakeStore) CreateFileRecord(_ context.Context, arg sqlc.CreateFileRecordParams) (int32, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.files[arg.ID] = &sqlc.File{ID: arg.ID, UserID: arg.UserID, Filename: arg.Filename, FileType: arg.FileType, DiskPath: arg.DiskPath, RemoteID: arg.RemoteID}
+	return arg.ID, nil
+}
+
+func (s *fakeStore) DeleteFile(_ context.Context, arg sqlc.DeleteFileParams) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, ok := s.files[arg.ID]
+	if !ok || f.UserID != arg.UserID {
+		return "", pgx.ErrNoRows
+	}
+	delete(s.files, arg.ID)
+	return f.Filename, nil
+}
+
+func (s *fakeStore) CreateRemote(_ context.Context, arg sqlc.CreateRemoteParams) (int32, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := s.id()
+	s.remotes[id] = &sqlc.Remote{ID: id, UserID: arg.UserID, Host: arg.Host, Port: arg.Port, Username: arg.Username,
+		BasePath: arg.BasePath, PublicKey: arg.PublicKey, HostKeyFingerprint: arg.HostKeyFingerprint, Active: true}
+	return id, nil
+}
+
+func (s *fakeStore) CreateRemoteSecret(_ context.Context, arg sqlc.CreateRemoteSecretParams) (int32, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.secrets[arg.RemoteID.Int32] = arg.EncryptedPrivateKey
+	return s.id(), nil
+}
+
+func (s *fakeStore) GetUserRemotes(_ context.Context, userID int32) ([]sqlc.GetUserRemotesRow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []sqlc.GetUserRemotesRow
+	for _, r := range s.remotes {
+		if r.UserID == userID && r.Active {
+			out = append(out, sqlc.GetUserRemotesRow{ID: r.ID, Host: r.Host, Port: r.Port, Username: r.Username, BasePath: r.BasePath})
+		}
+	}
+	return out, nil
+}
+
+func (s *fakeStore) GetRemoteConnection(_ context.Context, arg sqlc.GetRemoteConnectionParams) (sqlc.GetRemoteConnectionRow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.remotes[arg.ID]
+	key, hasKey := s.secrets[arg.ID]
+	if !ok || r.UserID != arg.UserID || !hasKey {
+		return sqlc.GetRemoteConnectionRow{}, pgx.ErrNoRows
+	}
+	return sqlc.GetRemoteConnectionRow{ID: r.ID, Host: r.Host, Port: r.Port, Username: r.Username, BasePath: r.BasePath,
+		HostKeyFingerprint: r.HostKeyFingerprint, EncryptedPrivateKey: key, KeyVersion: 1}, nil
+}
+
+func (s *fakeStore) DeactivateUserRemote(_ context.Context, arg sqlc.DeactivateUserRemoteParams) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.remotes[arg.ID]
+	if !ok || r.UserID != arg.UserID {
+		return 0, nil
+	}
+	delete(s.secrets, arg.ID)
+	r.Active = false
+	return 1, nil
+}
+
+func (s *fakeStore) DeleteUserRemote(_ context.Context, arg sqlc.DeleteUserRemoteParams) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.remotes[arg.ID]
+	if !ok || r.UserID != arg.UserID {
+		return 0, nil
+	}
+	for _, f := range s.files {
+		if f.RemoteID == arg.ID {
+			return 0, errFK
+		}
+	}
+	delete(s.remotes, arg.ID)
+	delete(s.secrets, arg.ID)
+	return 1, nil
+}

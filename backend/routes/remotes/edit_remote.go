@@ -3,12 +3,12 @@ package remotes
 import (
 	"net/http"
 
+	"github.com/board-uai/clocess/app"
 	"github.com/labstack/echo/v5"
-	"github.com/redis/go-redis/v9"
-	"github.com/rs/zerolog"
 )
 
-func EditRemoteData(c *echo.Context, logger *zerolog.Logger, redis *redis.Client) error {
-	logger.Info().Msg("NotImplementedError")
-	return echo.NewHTTPError(http.StatusInternalServerError, "NotImplementedError")
+func EditRemoteData(a *app.App) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		return echo.NewHTTPError(http.StatusNotImplemented, "not implemented")
+	}
 }

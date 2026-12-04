@@ -1,15 +1,10 @@
 package auth
 
 import (
-	"errors"
 	"net/http"
 
-	"github.com/board-uai/clocess/cache"
-	"github.com/board-uai/clocess/db"
-	"github.com/board-uai/clocess/db/sqlc"
+	"github.com/board-uai/clocess/app"
 	"github.com/labstack/echo/v5"
-	"github.com/redis/go-redis/v9"
-	"github.com/rs/zerolog"
 )
 
 // GetUserInfo godoc
@@ -21,22 +16,14 @@ import (
 // @Failure      401  {object}  map[string]string  "invalid session"
 // @Failure      500  {object}  map[string]string
 // @Router       /user/me [get]
-func GetUserInfo(c *echo.Context, logger *zerolog.Logger, redis *redis.Client) error {
-	ctx := c.Request().Context()
-	userID, err := cache.GetUserIDFromSession(c, ctx, redis, logger)
-	if err != nil {
-		if errors.Is(err, cache.ErrSessionNotFound) {
-			return echo.NewHTTPError(http.StatusUnauthorized, "invalid session")
+func GetUserInfo(a *app.App) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		userID := app.UserID(c)
+		email, err := a.Store.GetUserEmailById(c.Request().Context(), userID)
+		if err != nil {
+			a.Log.Err(err).Int32("userID", userID).Msg("failed to find email")
+			return echo.NewHTTPError(http.StatusInternalServerError, "failed to find email")
 		}
-		logger.Err(err).Msg("failed to find user session")
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to get user session")
+		return c.JSON(http.StatusOK, map[string]any{"user_id": userID, "email": email})
 	}
-
-	queries := sqlc.New(db.Pool)
-	email, err := queries.GetUserEmailById(ctx, userID)
-	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to find email")
-	}
-
-	return c.JSON(http.StatusOK, map[string]any{"user_id": userID, "email": email})
 }
