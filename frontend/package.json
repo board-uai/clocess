@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "workspaces": ["shared", "website", "app"],
   "scripts": {
-    "lint": "npm run lint --workspaces --if-present"
+    "lint": "npm run lint --workspaces --if-present",
+    "check:no-three": "node scripts/check-no-three.mjs"
   }
 }

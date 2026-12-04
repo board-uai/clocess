@@ -43,8 +43,12 @@ export const useStageTransition = (
     if (!bootingFromApp) {
       return;
     }
+    /* runs once on mount (code moved from shared, which had no lint): the flight has to start
+       after the docked first paint, so this state change belongs in the effect */
+    /* eslint-disable react-hooks/set-state-in-effect */
     leave();
     setBootingFromApp(false);
+    /* eslint-enable react-hooks/set-state-in-effect */
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

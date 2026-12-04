@@ -1,4 +1,4 @@
-name: frontend lint test
+name: frontend lint build test
 
 on:
   push:
@@ -6,9 +6,12 @@ on:
   pull_request:
 
 jobs:
-  eslint:
-    name: front-eslint
+  frontend:
+    name: front-lint-build-test
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v4
 
@@ -19,10 +22,17 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: install deps
-        working-directory: frontend
         run: npm ci
 
       - name: eslint
-        working-directory: frontend
         run: npm run lint
 
+      - name: build all workspaces
+        run: npm run build --workspaces --if-present
+
+      # the app bundle must never contain three.js (the 3D scene is website-only)
+      - name: app has no three.js
+        run: npm run check:no-three
+
+      - name: tests
+        run: npm test --workspaces --if-present
