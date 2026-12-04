@@ -49,7 +49,8 @@ export function DeactivateAccount() {
           )}
         </div>
 
-        <div className="flex shrink-0 gap-3">
+        {/* keep + "yes, deactivate" is wider than a 375px card, so the pair wraps */}
+        <div className="flex shrink-0 flex-wrap gap-3">
           {confirming && (
             <Button
               variant="ghost"

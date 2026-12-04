@@ -135,7 +135,7 @@ export function AddServer({ onAdded, onCancel }: { onAdded: () => void; onCancel
         </FormError>
       )}
 
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         <Field label="host" value={host} onChange={(e) => setHost(e.target.value)} placeholder="203.0.113.7" autoComplete="off" />
         <Field label="ssh port" value={port} onChange={(e) => setPort(e.target.value)} inputMode="numeric" autoComplete="off" />
         <Field label="ssh user" value={user} onChange={(e) => setUser(e.target.value)} placeholder="clocess" autoComplete="off" />

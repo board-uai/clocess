@@ -1,5 +1,3 @@
-@custom-variant dark (&:where(.dark, .dark *));
-
 /* the wordmark face, only ever set on the mark itself */
 @font-face {
   font-family: "bitwise";
@@ -9,21 +7,8 @@
   font-display: block;
 }
 
+/* one theme, dark; the light tokens are gone */
 :root {
-  color-scheme: light;
-
-  --ground:  #FFFFFF;
-  --raise:   #FFFFFF;
-  --line:    #E2E6EC;
-  --hair:    #EEF1F5;
-  --ink:     #0B0D10;
-  --ink-2:   #576069;
-  --ink-3:   #8A939D;
-  --fill:    #0B0D10;
-  --on-fill: #FFFFFF;
-}
-
-.dark {
   color-scheme: dark;
 
   --ground:  #070809;

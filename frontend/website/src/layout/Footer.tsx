@@ -1,7 +1,8 @@
 import { Button } from '@clocess/shared/ui'
 
+// same targets as the navbar; docs used to lose its route because only href was passed on
 const DESTINATIONS = [
-  { label: 'github', href: '#' },
+  { label: 'github', href: 'https://github.com/board-uai/clocess', target: '_blank' },
   { label: 'docs', to: '/docs' },
 ]
 
@@ -20,9 +21,9 @@ export function Footer() {
 
         <div className="flex items-center justify-between gap-6 mb-5">
           <ul className="flex items-center gap-5">
-          {DESTINATIONS.map(({ label, href }) => (
+          {DESTINATIONS.map(({ label, ...link }) => (
             <li key={label}>
-              <Button variant="quiet" href={href}>
+              <Button variant="quiet" {...link}>
                 {label}
               </Button>
             </li>
