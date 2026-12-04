@@ -18,9 +18,11 @@ export async function listFiles() {
   return files ?? []
 }
 
-export function uploadFile(file: File) {
+/** the file lands in a folder on the chosen server, the backend checks the server is the user's */
+export function uploadFile(file: File, remoteId: number) {
   const form = new FormData()
   form.append('file', file)
+  form.append('remote_id', String(remoteId))
   // no content-type here, the browser has to set its own multipart boundary
   return send<UploadResult>('POST', '/file/upload', form)
 }

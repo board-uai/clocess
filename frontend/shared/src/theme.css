@@ -47,6 +47,8 @@
   --color-ink-3:   var(--ink-3);
   --color-fill:    var(--fill);
   --color-on-fill: var(--on-fill);
+  /* citron, the website's accent (Hero tone.ts, scene config.ts) */
+  --color-accent:  #C6F05E;
 
   /* body copy */
   --font-sans: "bc-civitas", ui-sans-serif, system-ui, sans-serif;

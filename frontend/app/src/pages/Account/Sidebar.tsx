@@ -2,7 +2,7 @@ import { NavLink } from 'react-router-dom'
 import { useSignOut } from '@clocess/shared/auth'
 
 const SECTIONS = [
-  { label: 'Dashboard', to: '/account', end: true },
+  { label: 'Servers', to: '/account/servers', end: false },
   { label: 'Settings', to: '/account/profile', end: false },
 ]
 
