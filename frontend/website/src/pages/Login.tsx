@@ -1,10 +1,15 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AuthFooter, AuthPage, Field, FormError, useAuthSubmit, useSession } from '@clocess/shared/auth'
+import { AuthFooter, AuthPage, Field, FormError, Status, useAuthSubmit, useSession } from '@clocess/shared/auth'
 import { login } from '@clocess/shared/api'
 import { Button } from '@clocess/shared/ui'
 
-export function Login() {
+/** /signed-out is the same form, headed for a tab whose session died mid-use */
+export function SignedOut() {
+  return <Login signedOut />
+}
+
+export function Login({ signedOut = false }: { signedOut?: boolean }) {
   const { refresh } = useSession()
 
   const [email, setEmail] = useState('')
@@ -18,7 +23,15 @@ export function Login() {
   })
 
   return (
-    <AuthPage title="sign in" lead="">
+    <AuthPage
+      status={signedOut ? <Status tone="bad">invalid session</Status> : undefined}
+      title={signedOut ? 'you were signed out' : 'sign in'}
+      lead={
+        signedOut
+          ? 'sessions last 24 h and there is no refresh. your machines never stopped, only this browser lost its cookie.'
+          : ''
+      }
+    >
       <form onSubmit={onSubmit} noValidate>
         {errors.form && <FormError>{errors.form}</FormError>}
 
@@ -50,7 +63,7 @@ export function Login() {
         </div>
 
         <Button type="submit" disabled={pending} className="mt-6 h-12 w-full justify-center font-mono disabled:opacity-60">
-          sign in
+          {signedOut ? 'sign back in' : 'sign in'}
         </Button>
       </form>
 

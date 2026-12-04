@@ -7,3 +7,13 @@ export { changePassword, deactivate } from './settings'
 
 export { listFiles, uploadFile, deleteFile, downloadUrl } from './files'
 export type { FileRecord, UploadResult } from './files'
+
+export {
+  listRemotes,
+  getPairingKey,
+  addRemote,
+  deactivateRemote,
+  deleteRemote,
+  setupScript,
+} from './remotes'
+export type { Remote, NewRemote } from './remotes'

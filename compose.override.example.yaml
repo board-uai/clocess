@@ -14,14 +14,16 @@ services:
       - "127.0.0.1:[host_port]:[container_port]"
     restart: unless-stopped
 
+  # landing site, Vite dev server listens on 5173
   website:
     ports:
-      - "127.0.0.1:[host_port]:[container_port]"
+      - "127.0.0.1:5173:5173"
     restart: unless-stopped
 
+  # logged-in app, Vite dev server listens on 5174
   app:
     ports:
-      - "127.0.0.1:[host_port]:[container_port]"
+      - "127.0.0.1:5174:5174"
     restart: unless-stopped
 
   beszel:

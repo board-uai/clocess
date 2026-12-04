@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Navbar } from "@/layout/Navbar";
-import { Void, useStageTransition } from "@clocess/shared/void";
+import { Void, useStageTransition } from "@/void";
 import { Hero } from "@/pages/Hero/Hero";
 
 /** the url is the source of truth for where the logo sits */

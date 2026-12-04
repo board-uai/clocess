@@ -25,7 +25,7 @@ export function AuthPage({ status, title, lead, children }: AuthPageProps) {
 }
 
 const TONE = {
-  ok: 'text-lime-600 dark:text-lime-300',
+  ok: 'text-accent',
   bad: 'text-red-500',
 }
 

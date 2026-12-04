@@ -7,6 +7,8 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   return {
     plugins: [react(), tailwindcss()],
+    /* one copy of the static assets, shared with the website */
+    publicDir: fileURLToPath(new URL('../shared/public', import.meta.url)),
     /* must match "paths" in tsconfig.app.json */
     resolve: {
       alias: {

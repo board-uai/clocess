@@ -1,6 +1,7 @@
 import { Outlet } from "react-router-dom";
-import { useSession } from "./session";
+import { signInUrl, useSession } from "./session";
 
+/** a tab that was signed in lands on "you were signed out", a fresh one on sign in */
 export function RequireAuth({ loginUrl }: { loginUrl: string }) {
   const { user, status } = useSession();
 
@@ -9,7 +10,7 @@ export function RequireAuth({ loginUrl }: { loginUrl: string }) {
   }
 
   if (!user) {
-    window.location.href = `${loginUrl}/login`;
+    window.location.href = signInUrl(loginUrl);
     return null;
   }
 

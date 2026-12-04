@@ -40,6 +40,8 @@ services:
     build:
       context: ./frontend
       dockerfile: website/Dockerfile
+      # dev stage = Vite dev server; the bind mount below gives hot reload
+      target: dev
       args:
         NODE_VERSION: ${NODE_VERSION:-22}
     env_file:
@@ -57,6 +59,8 @@ services:
     build:
       context: ./frontend
       dockerfile: app/Dockerfile
+      # dev stage = Vite dev server; the bind mount below gives hot reload
+      target: dev
       args:
         NODE_VERSION: ${NODE_VERSION:-22}
     env_file:

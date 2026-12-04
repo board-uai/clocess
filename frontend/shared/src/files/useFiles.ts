@@ -44,12 +44,12 @@ export function useFiles() {
 
   /* one at a time, the id sequence is handed out per upload */
   const upload = useCallback(
-    async (picked: FileList | null) => {
+    async (picked: FileList | null, remoteId: number) => {
       if (!picked?.length) return
       setBusy(true)
       setError(null)
       try {
-        for (const file of Array.from(picked)) await uploadFile(file)
+        for (const file of Array.from(picked)) await uploadFile(file, remoteId)
       } catch (e) {
         setError(e instanceof Error ? e.message : 'upload failed')
       }

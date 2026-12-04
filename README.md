@@ -15,11 +15,14 @@ Copy the example env and compose override files, then fill in your values:
 mkdir -p secrets
 openssl rand -base64 32 > secrets/remote_master.key
 cp .env.example .env
-cp frontend/.env.example frontend/.env
+cp frontend/website/.env.example frontend/website/.env
+cp frontend/app/.env.example frontend/app/.env
 cp compose.override.example.yaml compose.override.yaml
 ```
 
 - `.env`
+- `frontend/website/.env`, `frontend/app/.env` — the landing site (http://localhost:5173) and the
+  logged-in app (http://localhost:5174). Both run the Vite dev server with hot reload in compose.
 - `compose.override.yaml` — sets the host/container port mapping and restart policy for local dev.
  - `secrets/remote_master.key` - master key for accessing db table with private ssh keys
 

@@ -43,8 +43,10 @@ export function Navbar({ atAuth, onLeave }: NavbarProps) {
 
   return (
     <nav aria-label="Main" className="relative z-20">
-      <div className="mx-auto flex h-22 max-w-page items-center justify-between gap-8 px-pad">
-        <ul className="flex items-center gap-8 sm:gap-12">
+      {/* 375px: docs, github, sign in and register only just fit, so the gaps shrink and on
+          an auth page "return back" replaces sign in / register (the form links the other one) */}
+      <div className="mx-auto flex h-22 max-w-page items-center justify-between gap-4 px-pad sm:gap-8">
+        <ul className="flex items-center gap-5 sm:gap-12">
           {DESTINATIONS.map(({ label, ...link }) => (
             <li key={label}>
               <Button variant="quiet" {...link}>
@@ -54,14 +56,16 @@ export function Navbar({ atAuth, onLeave }: NavbarProps) {
           ))}
         </ul>
 
-        <div className="flex items-center gap-6">
+        <div className="flex items-center gap-4 sm:gap-6">
           {!user && (
             <>
-              <Button variant="quiet" to="/login">
+              <Button variant="quiet" to="/login" className={atAuth ? 'max-sm:hidden' : undefined}>
                 sign in
               </Button>
 
-              <Button to="/register">register</Button>
+              <Button to="/register" className={atAuth ? 'max-sm:hidden' : 'max-sm:px-4'}>
+                register
+              </Button>
             </>
           )}
 
@@ -72,7 +76,7 @@ export function Navbar({ atAuth, onLeave }: NavbarProps) {
             aria-hidden={!atAuth}
             // pointer-events alone still leaves it in the tab order while hidden
             tabIndex={atAuth ? undefined : -1}
-            className={atAuth ? 'exit-in' : 'pointer-events-none opacity-0'}
+            className={atAuth ? 'exit-in' : 'pointer-events-none opacity-0 max-sm:hidden'}
           >
             return back
           </Button>
