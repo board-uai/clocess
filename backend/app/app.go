@@ -3,13 +3,16 @@ package app
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/labstack/echo/v5"
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog"
+	"golang.org/x/oauth2"
 
 	"github.com/board-uai/clocess/config"
 	"github.com/board-uai/clocess/db/sqlc"
+	"github.com/board-uai/clocess/mail"
 	"github.com/board-uai/clocess/netguard"
 	"github.com/board-uai/clocess/sshconn"
 	"github.com/board-uai/clocess/storage"
@@ -23,6 +26,14 @@ type Store interface {
 	GetUserPasswordHash(ctx context.Context, id int32) (string, error)
 	ChangeUserPassword(ctx context.Context, arg sqlc.ChangeUserPasswordParams) error
 	DeactivateUser(ctx context.Context, id int32) error
+	DeleteUser(ctx context.Context, id int32) (int64, error)
+	CountUserFiles(ctx context.Context, userID int32) (int64, error)
+
+	CreateUserWithInvite(ctx context.Context, arg sqlc.CreateUserWithInviteParams) (int32, error)
+	DeleteInvitesByEmail(ctx context.Context, email string) error
+	CreatePasswordReset(ctx context.Context, arg sqlc.CreatePasswordResetParams) error
+	ConsumePasswordReset(ctx context.Context, tokenHash []byte) (int32, error)
+	DeletePasswordResetsForUser(ctx context.Context, userID int32) error
 
 	GetAllUserFiles(ctx context.Context, userID int32) ([]sqlc.GetAllUserFilesRow, error)
 	GetUserFile(ctx context.Context, arg sqlc.GetUserFileParams) (sqlc.GetUserFileRow, error)
@@ -47,6 +58,33 @@ type App struct {
 	Guard     *netguard.Guard
 	SSH       sshconn.Dialer
 	Storage   *storage.Storage
+	Mailer    mail.Mailer
+
+	// Google sign-in; OAuth is nil when GOOGLE_CLIENT_ID is empty.
+	OAuth       *oauth2.Config
+	UserInfoURL string
+	HTTPClient  *http.Client
+}
+
+// Google's published OAuth 2.0 / OpenID Connect endpoints.
+const (
+	GoogleAuthURL     = "https://accounts.google.com/o/oauth2/v2/auth"
+	GoogleTokenURL    = "https://oauth2.googleapis.com/token"
+	GoogleUserInfoURL = "https://openidconnect.googleapis.com/v1/userinfo"
+)
+
+// GoogleOAuth builds the client config, nil when Google sign-in is not configured.
+func GoogleOAuth(cfg config.Config) *oauth2.Config {
+	if cfg.GoogleClientID == "" {
+		return nil
+	}
+	return &oauth2.Config{
+		ClientID:     cfg.GoogleClientID,
+		ClientSecret: cfg.GoogleClientSecret,
+		RedirectURL:  cfg.GoogleRedirectURL,
+		Scopes:       []string{"openid", "email"},
+		Endpoint:     oauth2.Endpoint{AuthURL: GoogleAuthURL, TokenURL: GoogleTokenURL, AuthStyle: oauth2.AuthStyleInParams},
+	}
 }
 
 const userIDKey = "user_id"

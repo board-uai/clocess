@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/labstack/echo/v5"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/board-uai/clocess/db"
 	"github.com/board-uai/clocess/db/sqlc"
 	_ "github.com/board-uai/clocess/docs"
+	"github.com/board-uai/clocess/mail"
 	"github.com/board-uai/clocess/netguard"
 	"github.com/board-uai/clocess/routes"
 	"github.com/board-uai/clocess/sshconn"
@@ -56,6 +58,11 @@ func main() {
 		Guard:     guard,
 		SSH:       sshconn.Dialer{Control: guard.DialControl, Timeout: cfg.SSHDialTimeout},
 		Storage:   &storage.Storage{Logger: &utils.StorageLogger},
+		Mailer:    newMailer(cfg),
+
+		OAuth:       app.GoogleOAuth(cfg),
+		UserInfoURL: app.GoogleUserInfoURL,
+		HTTPClient:  &http.Client{Timeout: 15 * time.Second},
 	}
 
 	e := echo.New()
@@ -65,6 +72,14 @@ func main() {
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		utils.AppLogger.Fatal().Err(err).Msg("failed to start backend")
 	}
+}
+
+func newMailer(cfg config.Config) mail.Mailer {
+	if cfg.SMTPHost == "" {
+		utils.AppLogger.Warn().Msg("SMTP_HOST is empty: password reset mails are not sent")
+		return mail.Disabled{}
+	}
+	return mail.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Password: cfg.SMTPPassword, From: cfg.SMTPFrom}
 }
 
 // newServer sets the header and idle timeouts. ReadTimeout and WriteTimeout stay 0 on purpose:

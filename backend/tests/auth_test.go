@@ -10,6 +10,7 @@ var authedRoutes = []struct{ method, path string }{
 	{http.MethodGet, "/api/user/me"},
 	{http.MethodPost, "/api/user/settings/deactivate"},
 	{http.MethodPatch, "/api/user/settings/change_password"},
+	{http.MethodPost, "/api/user/settings/delete_account"},
 	{http.MethodGet, "/api/file/get_all"},
 	{http.MethodPost, "/api/file/delete"},
 	{http.MethodPost, "/api/file/upload"},
@@ -40,6 +41,10 @@ func TestAuthedRoutesRequireSession(t *testing.T) {
 func TestRegisterAndLogin(t *testing.T) {
 	env := newEnv(t)
 	body := map[string]string{"email": "a@example.com", "password": "password1"}
+
+	// invite-only: no invite, no account
+	expectStatus(t, env.json(http.MethodPost, "/api/user/create", body), http.StatusForbidden)
+	env.store.invite("a@example.com")
 
 	rec := env.json(http.MethodPost, "/api/user/create", body)
 	expectStatus(t, rec, http.StatusCreated)

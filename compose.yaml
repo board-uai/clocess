@@ -24,16 +24,27 @@ services:
     container_name: clocess_backend
     build:
       context: ./backend
+    # every variable in .env reaches the backend through env_file, including the optional
+    # APP_URL, HTTP_*, SSH_DIAL_TIMEOUT, SMTP_*, PASSWORD_RESET_TTL and GOOGLE_* settings
     env_file:
       - .env
     volumes:
       - ./backend:/app
     depends_on:
       - postgres
+      - redis
+      - mailpit
     secrets:
       - remote_master_key
     environment:
       REMOTE_MASTER_KEY_FILE: /run/secrets/remote_master_key
+
+  # local mail catcher for forgot-password mails: SMTP on mailpit:1025 inside compose,
+  # web inbox on port 8025 (publish it on 127.0.0.1 only, see compose.override.example.yaml)
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: clocess_mailpit
+    restart: unless-stopped
 
   frontend:
     container_name: clocess_frontend

@@ -3,6 +3,7 @@ package tests
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/board-uai/clocess/db/sqlc"
 	"github.com/jackc/pgx/v5"
@@ -17,6 +18,19 @@ type fakeStore struct {
 	remotes map[int32]*sqlc.Remote
 	secrets map[int32][]byte // remote id -> encrypted key
 	files   map[int32]*sqlc.File
+	invites map[string]*fakeInvite
+	resets  map[string]*fakeReset // key: string(token hash)
+}
+
+type fakeInvite struct {
+	expires time.Time // zero = never
+	used    bool
+}
+
+type fakeReset struct {
+	userID  int32
+	expires time.Time
+	used    bool
 }
 
 func newFakeStore() *fakeStore {
@@ -25,7 +39,108 @@ func newFakeStore() *fakeStore {
 		remotes: map[int32]*sqlc.Remote{},
 		secrets: map[int32][]byte{},
 		files:   map[int32]*sqlc.File{},
+		invites: map[string]*fakeInvite{},
+		resets:  map[string]*fakeReset{},
 	}
+}
+
+func (s *fakeStore) invite(email string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.invites[email] = &fakeInvite{}
+}
+
+func (s *fakeStore) CreateUserWithInvite(_ context.Context, arg sqlc.CreateUserWithInviteParams) (int32, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	inv, ok := s.invites[arg.Email]
+	if !ok || inv.used || (!inv.expires.IsZero() && !inv.expires.After(time.Now())) {
+		return 0, pgx.ErrNoRows
+	}
+	for _, u := range s.users {
+		if u.Email == arg.Email {
+			return 0, errUnique // the real statement rolls back, the invite stays unused
+		}
+	}
+	inv.used = true
+	id := s.id()
+	s.users[id] = &sqlc.User{ID: id, Email: arg.Email, PasswordHash: arg.PasswordHash, Active: true}
+	return id, nil
+}
+
+func (s *fakeStore) DeleteInvitesByEmail(_ context.Context, email string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.invites, email)
+	return nil
+}
+
+func (s *fakeStore) CreatePasswordReset(_ context.Context, arg sqlc.CreatePasswordResetParams) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.resets[string(arg.TokenHash)] = &fakeReset{userID: arg.UserID, expires: arg.ExpiresAt.Time}
+	return nil
+}
+
+func (s *fakeStore) ConsumePasswordReset(_ context.Context, tokenHash []byte) (int32, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.resets[string(tokenHash)]
+	if !ok || r.used || !r.expires.After(time.Now()) {
+		return 0, pgx.ErrNoRows
+	}
+	r.used = true
+	return r.userID, nil
+}
+
+func (s *fakeStore) DeletePasswordResetsForUser(_ context.Context, userID int32) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, r := range s.resets {
+		if r.userID == userID {
+			delete(s.resets, k)
+		}
+	}
+	return nil
+}
+
+// DeleteUser mirrors the ON DELETE CASCADE chain: remotes, their secrets, files, resets.
+func (s *fakeStore) DeleteUser(_ context.Context, id int32) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.users[id]; !ok {
+		return 0, nil
+	}
+	delete(s.users, id)
+	for rid, r := range s.remotes {
+		if r.UserID == id {
+			delete(s.remotes, rid)
+			delete(s.secrets, rid)
+		}
+	}
+	for fid, f := range s.files {
+		if f.UserID == id {
+			delete(s.files, fid)
+		}
+	}
+	for k, r := range s.resets {
+		if r.userID == id {
+			delete(s.resets, k)
+		}
+	}
+	return 1, nil
+}
+
+func (s *fakeStore) CountUserFiles(_ context.Context, userID int32) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int64
+	for _, f := range s.files {
+		if f.UserID == userID {
+			n++
+		}
+	}
+	return n, nil
 }
 
 func (s *fakeStore) id() int32 { s.nextID++; return s.nextID }

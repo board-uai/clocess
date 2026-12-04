@@ -25,3 +25,11 @@ app-down:
 
 app-build:
 	docker compose up -d --build
+
+# signups are invite-only: make invite email=friend@example.com [expires=168h]
+invite:
+	docker compose exec backend go run ./cli/invite -email "$(email)" $(if $(expires),-expires $(expires))
+
+# same checks as CI, no services needed
+backend-test:
+	cd backend && go build ./... && go vet ./... && go test ./...

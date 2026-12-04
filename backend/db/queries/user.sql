@@ -30,3 +30,10 @@ update users set active = false where id = $1;
 -- name: ActivateUser :exec
 update users set active = true where id = $1;
 
+-- name: DeleteUser :execrows
+-- cascades to remotes, remote_secrets (stored private keys), files and password_resets
+delete from users where id = $1;
+
+-- name: CountUserFiles :one
+select count(*) from files where user_id = $1;
+

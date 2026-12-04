@@ -46,6 +46,17 @@ func (q *Queries) ChangeUserPassword(ctx context.Context, arg ChangeUserPassword
 	return err
 }
 
+const countUserFiles = `-- name: CountUserFiles :one
+select count(*) from files where user_id = $1
+`
+
+func (q *Queries) CountUserFiles(ctx context.Context, userID int32) (int64, error) {
+	row := q.db.QueryRow(ctx, countUserFiles, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createUser = `-- name: CreateUser :one
 insert into users (email, password_hash)
   values ($1, $2)
@@ -71,6 +82,19 @@ update users set active = false where id = $1
 func (q *Queries) DeactivateUser(ctx context.Context, id int32) error {
 	_, err := q.db.Exec(ctx, deactivateUser, id)
 	return err
+}
+
+const deleteUser = `-- name: DeleteUser :execrows
+delete from users where id = $1
+`
+
+// cascades to remotes, remote_secrets (stored private keys), files and password_resets
+func (q *Queries) DeleteUser(ctx context.Context, id int32) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUser, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one

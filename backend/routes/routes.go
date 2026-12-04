@@ -29,6 +29,9 @@ func SetupRoutes(api *echo.Group, a *app.App) {
 		r.POST("/login", auth.LoginUser(a))
 		r.POST("/logout", auth.LogoutUser(a))
 		r.POST("/forgot_password", auth.ForgotPassword(a))
+		r.POST("/reset_password", auth.ResetPassword(a))
+		r.GET("/google/start", auth.GoogleStart(a))
+		r.GET("/google/callback", auth.GoogleCallback(a))
 
 		r.GET("/me", auth.GetUserInfo(a), session)
 
@@ -37,6 +40,7 @@ func SetupRoutes(api *echo.Group, a *app.App) {
 			r.Use(session)
 			r.POST("/deactivate", settings.DeactivateUser(a))
 			r.PATCH("/change_password", settings.ChangeUserPassword(a))
+			r.POST("/delete_account", settings.DeleteAccount(a))
 		})
 	})
 

@@ -38,6 +38,28 @@ type testEnv struct {
 	e     *echo.Echo
 	mr    *miniredis.Miniredis
 	store *fakeStore
+	mail  *fakeMailer
+}
+
+type sentMail struct{ to, subject, body string }
+
+type fakeMailer struct{ sent chan sentMail }
+
+func (f *fakeMailer) Send(_ context.Context, to, subject, body string) error {
+	f.sent <- sentMail{to, subject, body}
+	return nil
+}
+
+// waitMail returns the next mail or fails after a second.
+func (env *testEnv) waitMail() sentMail {
+	env.t.Helper()
+	select {
+	case m := <-env.mail.sent:
+		return m
+	case <-time.After(time.Second):
+		env.t.Fatal("no mail was sent")
+		return sentMail{}
+	}
 }
 
 func newEnv(t *testing.T) *testEnv {
@@ -55,6 +77,7 @@ func newEnv(t *testing.T) *testEnv {
 		t.Fatal(err)
 	}
 	store := newFakeStore()
+	mailer := &fakeMailer{sent: make(chan sentMail, 10)}
 	guard := netguard.New()
 	a := &app.App{
 		Log:       &logger,
@@ -65,10 +88,11 @@ func newEnv(t *testing.T) *testEnv {
 		Guard:     guard,
 		SSH:       sshconn.Dialer{Control: guard.DialControl, Timeout: 5 * time.Second},
 		Storage:   &storage.Storage{Logger: &logger, Root: t.TempDir()},
+		Mailer:    mailer,
 	}
 	e := echo.New()
 	routes.SetupRoutes(e.Group("/api"), a)
-	return &testEnv{t: t, a: a, e: e, mr: mr, store: store}
+	return &testEnv{t: t, a: a, e: e, mr: mr, store: store, mail: mailer}
 }
 
 // allowLoopback lets the SSRF guard reach the in-process SSH server on 127.0.0.1.
