@@ -3,12 +3,10 @@ package settings
 import (
 	"net/http"
 
+	"github.com/board-uai/clocess/app"
 	"github.com/board-uai/clocess/cache"
-	"github.com/board-uai/clocess/db"
 	"github.com/board-uai/clocess/db/sqlc"
 	"github.com/labstack/echo/v5"
-	"github.com/redis/go-redis/v9"
-	"github.com/rs/zerolog"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -24,58 +22,46 @@ import (
 // @Failure      403   {object}  map[string]string  "current password is wrong"
 // @Failure      500   {object}  map[string]string
 // @Router       /user/settings/change_password [patch]
-func ChangeUserPassword(c *echo.Context, logger *zerolog.Logger, redis *redis.Client) error {
-	var changeUserPasswordData changeUserPasswordDTO
-	ctx := c.Request().Context()
-	if err := c.Bind(&changeUserPasswordData); err != nil {
-		logger.Err(err).Msg("failed to bind user registry data")
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
-	}
+func ChangeUserPassword(a *app.App) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		var req changeUserPasswordDTO
+		ctx := c.Request().Context()
+		if err := c.Bind(&req); err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
+		}
+		if err := req.ValidateUserPassword(); err != nil {
+			return err
+		}
+		userID := app.UserID(c)
 
-	if err := changeUserPasswordData.ValidateUserPassword(logger); err != nil {
-		logger.Err(err).Msg("fail in validating user auth data")
-		return err
-	}
+		currentPassHash, err := a.Store.GetUserPasswordHash(ctx, userID)
+		if err != nil {
+			a.Log.Err(err).Int32("userID", userID).Msg("failed to get user password")
+			return echo.NewHTTPError(http.StatusInternalServerError, "failed to get user password")
+		}
+		if err := bcrypt.CompareHashAndPassword([]byte(currentPassHash), []byte(req.OldPassword)); err != nil {
+			// not 401, the session is fine and the client signs out on 401
+			return echo.NewHTTPError(http.StatusForbidden, "current password is wrong")
+		}
 
-	userID, err := cache.GetUserIDFromSession(c, ctx, redis, logger)
-	if err != nil {
-		return echo.NewHTTPError(http.StatusUnauthorized, "unauthorized")
-	}
+		hash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+		if err != nil {
+			a.Log.Err(err).Msg("failed to hash the password")
+			return echo.NewHTTPError(http.StatusInternalServerError, "failed to hash the password")
+		}
+		if err := a.Store.ChangeUserPassword(ctx, sqlc.ChangeUserPasswordParams{PasswordHash: string(hash), ID: userID}); err != nil {
+			a.Log.Err(err).Msg("failed to update user password")
+			return echo.NewHTTPError(http.StatusInternalServerError, "failed to update user password")
+		}
 
-	queries := sqlc.New(db.Pool)
-	currentPassHash, err := queries.GetUserPasswordHash(ctx, userID)
-	if err != nil {
-		logger.Err(err).Int32("userID", userID).Msg("failed to get user password")
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to get user password")
+		// a stolen session must not outlive the password, this browser gets a fresh one
+		if err := cache.DeleteUserSessions(ctx, a.Redis, userID); err != nil {
+			a.Log.Err(err).Int32("userID", userID).Msg("failed to delete user sessions")
+			return echo.NewHTTPError(http.StatusInternalServerError, "failed to delete user sessions")
+		}
+		if err := cache.CreateSession(c, a.Redis, userID, a.Log); err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, "failed to create session")
+		}
+		return c.NoContent(http.StatusOK)
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(currentPassHash), []byte(changeUserPasswordData.OldPassword)); err != nil {
-		logger.Err(err).Int32("userID", userID).Msg("failed to update password: old password is not correct")
-		// not 401, the session is fine and the client signs out on 401
-		return echo.NewHTTPError(http.StatusForbidden, "current password is wrong")
-	}
-
-	hash, err := bcrypt.GenerateFromPassword([]byte(changeUserPasswordData.NewPassword), bcrypt.DefaultCost)
-	if err != nil {
-		logger.Err(err).Msg("failed to hash the password")
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to hash the password")
-	}
-
-	if err := queries.ChangeUserPassword(ctx, sqlc.ChangeUserPasswordParams{
-		PasswordHash: string(hash),
-		ID:           userID,
-	}); err != nil {
-		logger.Err(err).Msg("failed to update user password")
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update user password")
-	}
-
-	// a stolen session must not outlive the password, this browser gets a fresh one
-	if err := cache.DeleteUserSessions(ctx, redis, userID); err != nil {
-		logger.Err(err).Int32("userID", userID).Msg("failed to delete user sessions")
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to delete user sessions")
-	}
-	if err := cache.CreateSession(c, redis, userID, logger); err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to create session")
-	}
-
-	return c.NoContent(http.StatusOK)
 }

@@ -14,6 +14,6 @@ select nextval('files_id_seq')::int;
 
 
 -- name: CreateFileRecord :one
-insert into files (id, user_id, filename, file_type, disk_path, remote_id)
-  values ($1, $2, $3, $4, $5, $6)
+insert into files (id, user_id, filename, file_type, disk_path, remote_id, size_bytes)
+  values ($1, $2, $3, $4, $5, $6, $7)
   returning id;

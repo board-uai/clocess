@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/board-uai/clocess/routes/remotes"
+	"github.com/board-uai/clocess/sshconn"
 	"github.com/rs/zerolog"
 	"golang.org/x/crypto/ssh"
 )
@@ -82,7 +84,8 @@ func TestCheckRemoteHostKey(t *testing.T) {
 		{"TOFU on add_remote", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := remotes.CheckRemote(&remote, &logger, privateKey, tc.expected)
+			// no SSRF control: this test dials its own server on 127.0.0.1
+			_, err := remotes.CheckRemote(context.Background(), sshconn.Dialer{}, &remote, &logger, privateKey, tc.expected)
 			if got := errors.Is(err, remotes.ErrHostKeyMismatch); got != tc.wantMismatch {
 				t.Fatalf("ErrHostKeyMismatch = %v, want %v (err: %v)", got, tc.wantMismatch, err)
 			}
