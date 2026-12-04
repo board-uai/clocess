@@ -22,7 +22,10 @@ export const markSession = () => sessionStorage.setItem(HAD_SESSION_KEY, '1')
 /** a deliberate exit, the next guarded page goes to sign in, not to signed out */
 export const forgetSession = () => sessionStorage.removeItem(HAD_SESSION_KEY)
 
-export const SessionCtx =createContext<Session | null>(null)
+/** where the guard sends a tab with no session: back to "you were signed out" if it had one */
+export const signInUrl = (websiteUrl: string) => `${websiteUrl}/${hadSession() ? 'signed-out' : 'login'}`
+
+export const SessionCtx = createContext<Session | null>(null)
 
 export function useSession() {
   const session = useContext(SessionCtx)
