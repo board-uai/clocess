@@ -1,5 +1,7 @@
 @import "tailwindcss";
 @import "@clocess/shared/theme.css";
+/* shared components live outside this app's folder, so Tailwind must scan them too */
+@source "../../shared/src";
 
 @layer components {
   /* thins out as the lens climbs past, on the flight's own clock */
