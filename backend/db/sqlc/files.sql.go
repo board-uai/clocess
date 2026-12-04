@@ -10,18 +10,19 @@ import (
 )
 
 const createFileRecord = `-- name: CreateFileRecord :one
-insert into files (id, user_id, filename, file_type, disk_path, remote_id)
-  values ($1, $2, $3, $4, $5, $6)
+insert into files (id, user_id, filename, file_type, disk_path, remote_id, size_bytes)
+  values ($1, $2, $3, $4, $5, $6, $7)
   returning id
 `
 
 type CreateFileRecordParams struct {
-	ID       int32  `json:"id"`
-	UserID   int32  `json:"user_id"`
-	Filename string `json:"filename"`
-	FileType string `json:"file_type"`
-	DiskPath string `json:"disk_path"`
-	RemoteID int32  `json:"remote_id"`
+	ID        int32  `json:"id"`
+	UserID    int32  `json:"user_id"`
+	Filename  string `json:"filename"`
+	FileType  string `json:"file_type"`
+	DiskPath  string `json:"disk_path"`
+	RemoteID  int32  `json:"remote_id"`
+	SizeBytes int64  `json:"size_bytes"`
 }
 
 func (q *Queries) CreateFileRecord(ctx context.Context, arg CreateFileRecordParams) (int32, error) {
@@ -32,6 +33,7 @@ func (q *Queries) CreateFileRecord(ctx context.Context, arg CreateFileRecordPara
 		arg.FileType,
 		arg.DiskPath,
 		arg.RemoteID,
+		arg.SizeBytes,
 	)
 	var id int32
 	err := row.Scan(&id)

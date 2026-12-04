@@ -47,6 +47,8 @@ type Store interface {
 	GetRemoteConnection(ctx context.Context, arg sqlc.GetRemoteConnectionParams) (sqlc.GetRemoteConnectionRow, error)
 	DeactivateUserRemote(ctx context.Context, arg sqlc.DeactivateUserRemoteParams) (int64, error)
 	DeleteUserRemote(ctx context.Context, arg sqlc.DeleteUserRemoteParams) (int64, error)
+	GetRemoteUsage(ctx context.Context, arg sqlc.GetRemoteUsageParams) (sqlc.GetRemoteUsageRow, error)
+	SetRemoteQuota(ctx context.Context, arg sqlc.SetRemoteQuotaParams) (int64, error)
 }
 
 type App struct {

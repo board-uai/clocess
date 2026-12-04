@@ -16,6 +16,7 @@ type File struct {
 	DiskPath  string             `json:"disk_path"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	RemoteID  int32              `json:"remote_id"`
+	SizeBytes int64              `json:"size_bytes"`
 }
 
 type Invite struct {
@@ -46,6 +47,7 @@ type Remote struct {
 	HostKeyFingerprint pgtype.Text        `json:"host_key_fingerprint"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	Active             bool               `json:"active"`
+	QuotaBytes         pgtype.Int8        `json:"quota_bytes"`
 }
 
 type RemoteSecret struct {

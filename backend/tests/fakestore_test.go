@@ -238,7 +238,7 @@ func (s *fakeStore) GetNextFileID(context.Context) (int32, error) {
 func (s *fakeStore) CreateFileRecord(_ context.Context, arg sqlc.CreateFileRecordParams) (int32, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.files[arg.ID] = &sqlc.File{ID: arg.ID, UserID: arg.UserID, Filename: arg.Filename, FileType: arg.FileType, DiskPath: arg.DiskPath, RemoteID: arg.RemoteID}
+	s.files[arg.ID] = &sqlc.File{ID: arg.ID, UserID: arg.UserID, Filename: arg.Filename, FileType: arg.FileType, DiskPath: arg.DiskPath, RemoteID: arg.RemoteID, SizeBytes: arg.SizeBytes}
 	return arg.ID, nil
 }
 
@@ -258,7 +258,7 @@ func (s *fakeStore) CreateRemote(_ context.Context, arg sqlc.CreateRemoteParams)
 	defer s.mu.Unlock()
 	id := s.id()
 	s.remotes[id] = &sqlc.Remote{ID: id, UserID: arg.UserID, Host: arg.Host, Port: arg.Port, Username: arg.Username,
-		BasePath: arg.BasePath, PublicKey: arg.PublicKey, HostKeyFingerprint: arg.HostKeyFingerprint, Active: true}
+		BasePath: arg.BasePath, PublicKey: arg.PublicKey, HostKeyFingerprint: arg.HostKeyFingerprint, Active: true, QuotaBytes: arg.QuotaBytes}
 	return id, nil
 }
 
@@ -275,7 +275,8 @@ func (s *fakeStore) GetUserRemotes(_ context.Context, userID int32) ([]sqlc.GetU
 	var out []sqlc.GetUserRemotesRow
 	for _, r := range s.remotes {
 		if r.UserID == userID && r.Active {
-			out = append(out, sqlc.GetUserRemotesRow{ID: r.ID, Host: r.Host, Port: r.Port, Username: r.Username, BasePath: r.BasePath})
+			out = append(out, sqlc.GetUserRemotesRow{ID: r.ID, Host: r.Host, Port: r.Port, Username: r.Username, BasePath: r.BasePath,
+				QuotaBytes: r.QuotaBytes, UsedBytes: s.usedLocked(r.ID)})
 		}
 	}
 	return out, nil
@@ -286,21 +287,40 @@ func (s *fakeStore) GetRemoteConnection(_ context.Context, arg sqlc.GetRemoteCon
 	defer s.mu.Unlock()
 	r, ok := s.remotes[arg.ID]
 	key, hasKey := s.secrets[arg.ID]
-	if !ok || r.UserID != arg.UserID || !hasKey {
+	if !ok || r.UserID != arg.UserID || !hasKey || !r.Active {
 		return sqlc.GetRemoteConnectionRow{}, pgx.ErrNoRows
 	}
 	return sqlc.GetRemoteConnectionRow{ID: r.ID, Host: r.Host, Port: r.Port, Username: r.Username, BasePath: r.BasePath,
-		HostKeyFingerprint: r.HostKeyFingerprint, EncryptedPrivateKey: key, KeyVersion: 1}, nil
+		HostKeyFingerprint: r.HostKeyFingerprint, QuotaBytes: r.QuotaBytes, EncryptedPrivateKey: key, KeyVersion: 1}, nil
+}
+
+func (s *fakeStore) countLocked(remoteID int32) int64 {
+	var n int64
+	for _, f := range s.files {
+		if f.RemoteID == remoteID {
+			n++
+		}
+	}
+	return n
+}
+
+func (s *fakeStore) usedLocked(remoteID int32) int64 {
+	var n int64
+	for _, f := range s.files {
+		if f.RemoteID == remoteID {
+			n += f.SizeBytes
+		}
+	}
+	return n
 }
 
 func (s *fakeStore) DeactivateUserRemote(_ context.Context, arg sqlc.DeactivateUserRemoteParams) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.remotes[arg.ID]
-	if !ok || r.UserID != arg.UserID {
+	if !ok || r.UserID != arg.UserID || s.countLocked(arg.ID) > 0 {
 		return 0, nil
 	}
-	delete(s.secrets, arg.ID)
 	r.Active = false
 	return 1, nil
 }
@@ -309,15 +329,32 @@ func (s *fakeStore) DeleteUserRemote(_ context.Context, arg sqlc.DeleteUserRemot
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.remotes[arg.ID]
-	if !ok || r.UserID != arg.UserID {
+	if !ok || r.UserID != arg.UserID || s.countLocked(arg.ID) > 0 {
 		return 0, nil
-	}
-	for _, f := range s.files {
-		if f.RemoteID == arg.ID {
-			return 0, errFK
-		}
 	}
 	delete(s.remotes, arg.ID)
 	delete(s.secrets, arg.ID)
+	return 1, nil
+}
+
+func (s *fakeStore) GetRemoteUsage(_ context.Context, arg sqlc.GetRemoteUsageParams) (sqlc.GetRemoteUsageRow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.remotes[arg.ID]
+	if !ok || r.UserID != arg.UserID {
+		return sqlc.GetRemoteUsageRow{}, pgx.ErrNoRows
+	}
+	return sqlc.GetRemoteUsageRow{ID: r.ID, Active: r.Active, QuotaBytes: r.QuotaBytes,
+		FileCount: s.countLocked(r.ID), UsedBytes: s.usedLocked(r.ID)}, nil
+}
+
+func (s *fakeStore) SetRemoteQuota(_ context.Context, arg sqlc.SetRemoteQuotaParams) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.remotes[arg.ID]
+	if !ok || r.UserID != arg.UserID {
+		return 0, nil
+	}
+	r.QuotaBytes = arg.QuotaBytes
 	return 1, nil
 }

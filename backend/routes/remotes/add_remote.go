@@ -77,6 +77,9 @@ func AddUserRemote(a *app.App) echo.HandlerFunc {
 		if err := req.validate(); err != nil {
 			return err
 		}
+		if req.QuotaBytes <= 0 {
+			return echo.NewHTTPError(http.StatusBadRequest, "quota_bytes must be a positive number of bytes")
+		}
 		if err := guardHost(c, a, req.Host); err != nil {
 			return err
 		}
@@ -98,6 +101,7 @@ func AddUserRemote(a *app.App) echo.HandlerFunc {
 			BasePath:           req.BasePath,
 			PublicKey:          publicKey,
 			HostKeyFingerprint: pgtype.Text{String: fingerprint, Valid: true},
+			QuotaBytes:         pgtype.Int8{Int64: req.QuotaBytes, Valid: true},
 		})
 		if err != nil {
 			a.Log.Err(err).Msg("failed to create a record for remote in db")

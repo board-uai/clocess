@@ -12,8 +12,8 @@ import (
 )
 
 const createRemote = `-- name: CreateRemote :one
-INSERT into remotes(user_id, host, port, username, base_path, public_key, host_key_fingerprint)
-  values ($1, $2, $3, $4, $5, $6, $7)
+INSERT into remotes(user_id, host, port, username, base_path, public_key, host_key_fingerprint, quota_bytes)
+  values ($1, $2, $3, $4, $5, $6, $7, $8)
   returning id
 `
 
@@ -25,6 +25,7 @@ type CreateRemoteParams struct {
 	BasePath           string      `json:"base_path"`
 	PublicKey          string      `json:"public_key"`
 	HostKeyFingerprint pgtype.Text `json:"host_key_fingerprint"`
+	QuotaBytes         pgtype.Int8 `json:"quota_bytes"`
 }
 
 func (q *Queries) CreateRemote(ctx context.Context, arg CreateRemoteParams) (int32, error) {
@@ -36,6 +37,7 @@ func (q *Queries) CreateRemote(ctx context.Context, arg CreateRemoteParams) (int
 		arg.BasePath,
 		arg.PublicKey,
 		arg.HostKeyFingerprint,
+		arg.QuotaBytes,
 	)
 	var id int32
 	err := row.Scan(&id)
@@ -62,15 +64,10 @@ func (q *Queries) CreateRemoteSecret(ctx context.Context, arg CreateRemoteSecret
 }
 
 const deactivateUserRemote = `-- name: DeactivateUserRemote :execrows
-WITH deleted_secret AS (
-    DELETE FROM remote_secrets
-    WHERE remote_secrets.remote_id IN (
-        SELECT remotes.id FROM remotes WHERE remotes.id = $1 AND remotes.user_id = $2
-    )
-)
 UPDATE remotes
 SET active = false
 WHERE remotes.id = $1 AND remotes.user_id = $2
+  AND NOT EXISTS (SELECT 1 FROM files WHERE files.remote_id = remotes.id)
 `
 
 type DeactivateUserRemoteParams struct {
@@ -78,6 +75,7 @@ type DeactivateUserRemoteParams struct {
 	UserID int32 `json:"user_id"`
 }
 
+// keeps the stored key; refused (0 rows) while the remote holds files
 func (q *Queries) DeactivateUserRemote(ctx context.Context, arg DeactivateUserRemoteParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deactivateUserRemote, arg.ID, arg.UserID)
 	if err != nil {
@@ -87,7 +85,9 @@ func (q *Queries) DeactivateUserRemote(ctx context.Context, arg DeactivateUserRe
 }
 
 const deleteUserRemote = `-- name: DeleteUserRemote :execrows
-DELETE FROM remotes WHERE id = $1 AND user_id = $2
+DELETE FROM remotes
+WHERE remotes.id = $1 AND remotes.user_id = $2
+  AND NOT EXISTS (SELECT 1 FROM files WHERE files.remote_id = remotes.id)
 `
 
 type DeleteUserRemoteParams struct {
@@ -95,6 +95,7 @@ type DeleteUserRemoteParams struct {
 	UserID int32 `json:"user_id"`
 }
 
+// remote_secrets cascade; refused (0 rows) while the remote holds files
 func (q *Queries) DeleteUserRemote(ctx context.Context, arg DeleteUserRemoteParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteUserRemote, arg.ID, arg.UserID)
 	if err != nil {
@@ -149,12 +150,13 @@ SELECT
     remotes.username,
     remotes.base_path,
     remotes.host_key_fingerprint,
+    remotes.quota_bytes,
     remote_secrets.encrypted_private_key,
     remote_secrets.key_version
 FROM remotes
 INNER JOIN remote_secrets
     ON remote_secrets.remote_id = remotes.id
-WHERE remotes.id = $1 AND remotes.user_id = $2
+WHERE remotes.id = $1 AND remotes.user_id = $2 AND remotes.active = true
 `
 
 type GetRemoteConnectionParams struct {
@@ -169,10 +171,12 @@ type GetRemoteConnectionRow struct {
 	Username            string      `json:"username"`
 	BasePath            string      `json:"base_path"`
 	HostKeyFingerprint  pgtype.Text `json:"host_key_fingerprint"`
+	QuotaBytes          pgtype.Int8 `json:"quota_bytes"`
 	EncryptedPrivateKey []byte      `json:"encrypted_private_key"`
 	KeyVersion          int16       `json:"key_version"`
 }
 
+// only active remotes: a deactivated remote keeps its key but must not be used
 func (q *Queries) GetRemoteConnection(ctx context.Context, arg GetRemoteConnectionParams) (GetRemoteConnectionRow, error) {
 	row := q.db.QueryRow(ctx, getRemoteConnection, arg.ID, arg.UserID)
 	var i GetRemoteConnectionRow
@@ -183,6 +187,7 @@ func (q *Queries) GetRemoteConnection(ctx context.Context, arg GetRemoteConnecti
 		&i.Username,
 		&i.BasePath,
 		&i.HostKeyFingerprint,
+		&i.QuotaBytes,
 		&i.EncryptedPrivateKey,
 		&i.KeyVersion,
 	)
@@ -219,16 +224,60 @@ func (q *Queries) GetRemoteSecret(ctx context.Context, remoteID pgtype.Int4) ([]
 	return items, nil
 }
 
+const getRemoteUsage = `-- name: GetRemoteUsage :one
+SELECT
+    remotes.id,
+    remotes.active,
+    remotes.quota_bytes,
+    (SELECT count(*) FROM files WHERE files.remote_id = remotes.id)::bigint AS file_count,
+    (SELECT coalesce(sum(files.size_bytes), 0) FROM files WHERE files.remote_id = remotes.id)::bigint AS used_bytes
+FROM remotes
+WHERE remotes.id = $1 AND remotes.user_id = $2
+`
+
+type GetRemoteUsageParams struct {
+	ID     int32 `json:"id"`
+	UserID int32 `json:"user_id"`
+}
+
+type GetRemoteUsageRow struct {
+	ID         int32       `json:"id"`
+	Active     bool        `json:"active"`
+	QuotaBytes pgtype.Int8 `json:"quota_bytes"`
+	FileCount  int64       `json:"file_count"`
+	UsedBytes  int64       `json:"used_bytes"`
+}
+
+func (q *Queries) GetRemoteUsage(ctx context.Context, arg GetRemoteUsageParams) (GetRemoteUsageRow, error) {
+	row := q.db.QueryRow(ctx, getRemoteUsage, arg.ID, arg.UserID)
+	var i GetRemoteUsageRow
+	err := row.Scan(
+		&i.ID,
+		&i.Active,
+		&i.QuotaBytes,
+		&i.FileCount,
+		&i.UsedBytes,
+	)
+	return i, err
+}
+
 const getUserRemotes = `-- name: GetUserRemotes :many
-SELECT id, host, port, username, base_path FROM remotes WHERE user_id = $1 and active=true
+SELECT
+    remotes.id, remotes.host, remotes.port, remotes.username, remotes.base_path, remotes.quota_bytes,
+    (SELECT coalesce(sum(files.size_bytes), 0) FROM files WHERE files.remote_id = remotes.id)::bigint AS used_bytes
+FROM remotes
+WHERE remotes.user_id = $1 AND remotes.active = true
+ORDER BY remotes.id
 `
 
 type GetUserRemotesRow struct {
-	ID       int32  `json:"id"`
-	Host     string `json:"host"`
-	Port     int32  `json:"port"`
-	Username string `json:"username"`
-	BasePath string `json:"base_path"`
+	ID         int32       `json:"id"`
+	Host       string      `json:"host"`
+	Port       int32       `json:"port"`
+	Username   string      `json:"username"`
+	BasePath   string      `json:"base_path"`
+	QuotaBytes pgtype.Int8 `json:"quota_bytes"`
+	UsedBytes  int64       `json:"used_bytes"`
 }
 
 func (q *Queries) GetUserRemotes(ctx context.Context, userID int32) ([]GetUserRemotesRow, error) {
@@ -246,6 +295,8 @@ func (q *Queries) GetUserRemotes(ctx context.Context, userID int32) ([]GetUserRe
 			&i.Port,
 			&i.Username,
 			&i.BasePath,
+			&i.QuotaBytes,
+			&i.UsedBytes,
 		); err != nil {
 			return nil, err
 		}
@@ -255,4 +306,22 @@ func (q *Queries) GetUserRemotes(ctx context.Context, userID int32) ([]GetUserRe
 		return nil, err
 	}
 	return items, nil
+}
+
+const setRemoteQuota = `-- name: SetRemoteQuota :execrows
+UPDATE remotes SET quota_bytes = $3 WHERE id = $1 AND user_id = $2
+`
+
+type SetRemoteQuotaParams struct {
+	ID         int32       `json:"id"`
+	UserID     int32       `json:"user_id"`
+	QuotaBytes pgtype.Int8 `json:"quota_bytes"`
+}
+
+func (q *Queries) SetRemoteQuota(ctx context.Context, arg SetRemoteQuotaParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setRemoteQuota, arg.ID, arg.UserID, arg.QuotaBytes)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
