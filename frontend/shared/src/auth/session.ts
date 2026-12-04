@@ -11,7 +11,18 @@ export interface Session {
   refresh: () => Promise<void>
 }
 
-export const SessionCtx = createContext<Session | null>(null)
+const HAD_SESSION_KEY = 'clocess:had-session'
+
+/** this tab was signed in, so a lost session lands on "you were signed out", not on sign in.
+ *  sessionStorage is per origin, the app keeps it; no email is stored or sent anywhere. */
+export const hadSession = () => sessionStorage.getItem(HAD_SESSION_KEY) === '1'
+
+export const markSession = () => sessionStorage.setItem(HAD_SESSION_KEY, '1')
+
+/** a deliberate exit, the next guarded page goes to sign in, not to signed out */
+export const forgetSession = () => sessionStorage.removeItem(HAD_SESSION_KEY)
+
+export const SessionCtx =createContext<Session | null>(null)
 
 export function useSession() {
   const session = useContext(SessionCtx)

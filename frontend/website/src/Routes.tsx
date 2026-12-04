@@ -1,6 +1,6 @@
 import { createBrowserRouter } from "react-router-dom";
 import App from "./App";
-import { Login } from "./pages/Login";
+import { Login, SignedOut } from "./pages/Login";
 import { Register } from "./pages/Register";
 import { ForgotPassword } from "./pages/ForgotPassword";
 import { Api, Docs, Documentation, Overview } from "./pages/Docs";
@@ -29,6 +29,7 @@ export const router = createBrowserRouter([
           { path: "login", element: <Login /> },
           { path: "register", element: <Register /> },
           { path: "forgot-password", element: <ForgotPassword /> },
+          { path: "signed-out", element: <SignedOut /> },
         ],
       },
     ],
