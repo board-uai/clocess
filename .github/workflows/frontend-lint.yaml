@@ -6,8 +6,8 @@ on:
   pull_request:
 
 jobs:
-  frontend:
-    name: front-lint-build-test
+  eslint:
+    name: front-eslint
     runs-on: ubuntu-latest
     defaults:
       run:
